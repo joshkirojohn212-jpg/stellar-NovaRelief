@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: stellar-indexer-db
+    environment:
+      POSTGRES_USER: indexer
+      POSTGRES_PASSWORD: indexer_password
+      POSTGRES_DB: stellar_indexer
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U indexer']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  indexer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: stellar-indexer
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://indexer:indexer_password@postgres:5432/stellar_indexer
+      STELLAR_NETWORK: testnet
+      STELLAR_RPC_URL: https://soroban-testnet.stellar.org
+      STELLAR_CORE_URL: https://core-testnet.stellar.org
+      POLL_INTERVAL_MS: 5000
+      BATCH_SIZE: 100
+      PORT: 4000
+      LOG_LEVEL: info
+    ports:
+      - '4000:4000'
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: npm run dev
+
+volumes:
+  postgres_data:

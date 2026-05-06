@@ -1,0 +1,127 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Core financial transaction model
+model FinancialTransaction {
+  id                String   @id @default(cuid())
+  transactionHash   String   @unique
+  sourceAccount     String
+  destinationAccount String?
+  assetCode         String
+  assetIssuer       String?
+  amount            Decimal  @db.Decimal(20, 7)
+  transactionType   String   // transfer, swap, payment, etc.
+  ledgerSequence    Int
+  ledgerCloseTime   DateTime
+  status            String   @default("success") // success, failed, pending
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  auditLogs         AuditLog[]
+  liquiditySwaps    LiquiditySwap[]
+
+  @@index([sourceAccount])
+  @@index([destinationAccount])
+  @@index([assetCode])
+  @@index([ledgerSequence])
+  @@index([ledgerCloseTime])
+  @@index([transactionType])
+}
+
+// Audit log for contract events and state changes
+model AuditLog {
+  id                String   @id @default(cuid())
+  contractId        String
+  eventType         String
+  eventData         Json
+  ledgerSequence    Int
+  ledgerCloseTime   DateTime
+  sourceAccount     String?
+  severity          String   @default("info") // info, warning, critical
+  metadata          Json?
+  createdAt         DateTime @default(now())
+
+  // Relations
+  financialTransaction   FinancialTransaction? @relation(fields: [financialTransactionId], references: [id], onDelete: SetNull)
+  financialTransactionId String?
+
+  @@index([contractId])
+  @@index([eventType])
+  @@index([ledgerSequence])
+  @@index([ledgerCloseTime])
+  @@index([sourceAccount])
+  @@index([severity])
+}
+
+// Liquidity pool model
+model LiquidityPool {
+  id                String   @id @default(cuid())
+  poolId            String   @unique
+  assetACode        String
+  assetAIssuer      String?
+  assetBCode        String
+  assetBIssuer      String?
+  reserveA          Decimal  @db.Decimal(20, 7)
+  reserveB          Decimal  @db.Decimal(20, 7)
+  totalShares       Decimal  @db.Decimal(20, 7)
+  lastUpdated       DateTime
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  swaps             LiquiditySwap[]
+
+  @@index([assetACode])
+  @@index([assetBCode])
+  @@index([lastUpdated])
+}
+
+// Liquidity swap transactions
+model LiquiditySwap {
+  id                String   @id @default(cuid())
+  swapHash          String   @unique
+  poolId            String
+  amountIn          Decimal  @db.Decimal(20, 7)
+  amountOut         Decimal  @db.Decimal(20, 7)
+  assetInCode       String
+  assetInIssuer     String?
+  assetOutCode      String
+  assetOutIssuer    String?
+  trader            String
+  ledgerSequence    Int
+  ledgerCloseTime   DateTime
+  priceImpact       Decimal? @db.Decimal(10, 6)
+  metadata          Json?
+  createdAt         DateTime @default(now())
+
+  // Relations
+  pool              LiquidityPool @relation(fields: [poolId], references: [poolId], onDelete: Cascade)
+  transaction       FinancialTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  transactionId     String
+
+  @@index([poolId])
+  @@index([trader])
+  @@index([ledgerSequence])
+  @@index([ledgerCloseTime])
+}
+
+// Indexer state tracking
+model IndexerState {
+  id                String   @id @default("singleton")
+  lastProcessedLedger Int    @default(0)
+  lastProcessedTimestamp DateTime?
+  status            String   @default("idle") // idle, syncing, error
+  errorMessage      String?
+  updatedAt         DateTime @updatedAt
+}
